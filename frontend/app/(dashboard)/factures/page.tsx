@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { apiFetch } from "../../lib/api";
 import { useLangue } from "../../lib/langue";
 import Pagination, { usePagination } from "../../components/Pagination";
+import DialogueAnnulation from "../../components/DialogueAnnulation";
 
 type Candidat = {
   nom: string;
@@ -136,6 +137,9 @@ export default function FacturesPage() {
 
   // Export Excel (administrateur seulement) : par défaut, le mois en cours
   const [estAdmin, setEstAdmin] = useState(false);
+  // Facture que l'administrateur est en train d'annuler
+  const [aAnnuler, setAAnnuler] = useState<Facture | null>(null);
+  const [messageAnnulation, setMessageAnnulation] = useState("");
   const [exportDebut, setExportDebut] = useState(dateDuJour(1));
   const [exportFin, setExportFin] = useState(dateDuJour());
   const [exportEnCours, setExportEnCours] = useState(false);
@@ -283,6 +287,9 @@ export default function FacturesPage() {
           </p>
         )}
         {chargement && <p className="mb-4 text-sm text-ink-soft">{t("commun.chargement")}</p>}
+        {messageAnnulation && (
+          <p className="mb-4 rounded-lg bg-accent/10 px-3 py-2.5 text-sm text-accent">{messageAnnulation}</p>
+        )}
 
         {/* Filtres */}
         <div className="mb-4 rounded-2xl border border-ink/10 bg-white p-4 shadow-sm">
@@ -394,6 +401,14 @@ export default function FacturesPage() {
                     >
                       {ouvertureEnCours === f._id ? t("factures.ouverture") : t("factures.consulter")}
                     </button>
+                    {estAdmin && !f.annulee && (
+                      <button
+                        onClick={() => setAAnnuler(f)}
+                        className="ml-2 whitespace-nowrap rounded-full border border-error/30 px-4 py-1.5 text-xs font-medium text-error transition hover:bg-error/5"
+                      >
+                        {t("annulation.boutonCourt")}
+                      </button>
+                    )}
                   </td>
                 </tr>
               ))}
@@ -419,6 +434,19 @@ export default function FacturesPage() {
           suivant={t("candidats.suivant")}
         />
       </div>
+
+      {aAnnuler && (
+        <DialogueAnnulation
+          factureId={aAnnuler._id}
+          numeroRecu={aAnnuler.numeroRecu}
+          onFermer={() => setAAnnuler(null)}
+          onAnnulee={() => {
+            setMessageAnnulation(t("annulation.succes", { numero: aAnnuler.numeroRecu }));
+            setAAnnuler(null);
+            chargerFactures();
+          }}
+        />
+      )}
     </div>
   );
 }
