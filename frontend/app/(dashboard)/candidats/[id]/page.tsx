@@ -33,6 +33,11 @@ type Inscription = {
   montantPaye: number;
   resteAPayer: number;
   numeroRecu: string;
+  // Facture annulée par un administrateur (elle reste visible)
+  annulee?: boolean;
+  annuleeLe?: string;
+  annuleeParNom?: string;
+  raisonAnnulation?: string;
 };
 
 // Modes possibles pour encaisser un reste (un seul mode à la fois, pas de mixte)
@@ -81,6 +86,13 @@ export default function DossierCandidatPage() {
     ussdCode: string | null;
   } | null>(null);
   const [erreurEncaissement, setErreurEncaissement] = useState("");
+  // Annulation d'une facture (administrateur seulement)
+  const [aAnnuler, setAAnnuler] = useState<Inscription | null>(null);
+  const [raisonAnnulation, setRaisonAnnulation] = useState("");
+  const [annulationEnCours, setAnnulationEnCours] = useState(false);
+  const [erreurAnnulation, setErreurAnnulation] = useState("");
+  // Les factures annulées sont cachées ; un lien permet de les afficher
+  const [voirAnnulees, setVoirAnnulees] = useState(false);
   // Dernier encaissement fait ici : message + lien vers le reçu
   const [dernierEncaissement, setDernierEncaissement] = useState<{
     id: string;
@@ -108,6 +120,36 @@ export default function DossierCandidatPage() {
     }
     chargerModes();
   }, []);
+
+  async function confirmerAnnulation() {
+    if (!aAnnuler) return;
+    if (!raisonAnnulation.trim()) {
+      setErreurAnnulation(t("annulation.erreurRaison"));
+      return;
+    }
+    setAnnulationEnCours(true);
+    setErreurAnnulation("");
+    try {
+      const res = await apiFetch(`/registrations/${aAnnuler._id}/cancel`, {
+        method: "PATCH",
+        body: JSON.stringify({ raison: raisonAnnulation.trim() }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setErreurAnnulation(
+          Array.isArray(data.message) ? data.message.join(", ") : data.message ?? t("annulation.erreur"),
+        );
+        return;
+      }
+      setAAnnuler(null);
+      setMessage(t("annulation.succes", { numero: aAnnuler.numeroRecu }));
+      charger();
+    } catch {
+      setErreurAnnulation(t("annulation.erreur"));
+    } finally {
+      setAnnulationEnCours(false);
+    }
+  }
 
   async function charger() {
     const [rCandidat, rInscriptions] = await Promise.all([
@@ -387,17 +429,23 @@ export default function DossierCandidatPage() {
           )}
 
           <p className="mt-6 mb-3 text-sm font-semibold text-ink-soft">
-            {t("dossier.nombreInscriptions", { n: inscriptions.length })}
+            {t("dossier.nombreInscriptions", { n: inscriptions.filter((i) => !i.annulee).length })}
           </p>
 
-          {inscriptions.length === 0 ? (
+          {inscriptions.filter((i) => voirAnnulees || !i.annulee).length === 0 ? (
             <p className="text-sm text-ink-soft">{t("dossier.aucuneInscription")}</p>
           ) : (
             <div className="space-y-3">
-              {inscriptions.map((insc) => (
-                <div key={insc._id} className="rounded-xl border border-ink/10 p-4 text-sm">
+              {inscriptions.filter((i) => voirAnnulees || !i.annulee).map((insc) => (
+                <div
+                  key={insc._id}
+                  className={
+                    "rounded-xl border p-4 text-sm " +
+                    (insc.annulee ? "border-error/30 bg-error/5" : "border-ink/10")
+                  }
+                >
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="font-semibold text-ink">
+                    <span className={"font-semibold " + (insc.annulee ? "text-ink-soft line-through" : "text-ink")}>
                       {LABEL_SERVICE[insc.service] ?? insc.service}
                       {insc.regime ? ` — ${insc.regime}` : ""}
                     </span>
@@ -415,20 +463,60 @@ export default function DossierCandidatPage() {
                     <p>{t("facture.montantTotal")} : {insc.montantTotal.toLocaleString(locale)} FCFA</p>
                     <p>{t("facture.resteAPayer")} : {insc.resteAPayer.toLocaleString(locale)} FCFA</p>
                   </div>
-                  {insc.resteAPayer > 0 && (
-                    <div className="mt-3 flex justify-end">
-                      <button
-                        type="button"
-                        onClick={() => ouvrirEncaissement(insc)}
-                        className="rounded-lg bg-accent px-4 py-2 text-sm font-semibold text-white transition hover:bg-accent-hover"
-                      >
-                        {t("dossier.encaisserReste")}
-                      </button>
+                  {insc.annulee ? (
+                    <div className="mt-3 rounded-lg bg-error/10 px-3 py-2 text-xs text-error">
+                      <p className="font-semibold">{t("annulation.badge")}</p>
+                      <p>
+                        {t("annulation.detail", {
+                          nom: insc.annuleeParNom ?? "—",
+                          date: insc.annuleeLe ? new Date(insc.annuleeLe).toLocaleDateString(locale) : "—",
+                        })}
+                      </p>
+                      {insc.raisonAnnulation && <p>{insc.raisonAnnulation}</p>}
                     </div>
+                  ) : (
+                    (insc.resteAPayer > 0 || role === "admin") && (
+                      <div className="mt-3 flex flex-wrap justify-end gap-2">
+                        {role === "admin" && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setAAnnuler(insc);
+                              setRaisonAnnulation("");
+                              setErreurAnnulation("");
+                            }}
+                            className="rounded-lg border border-error/30 px-4 py-2 text-sm font-medium text-error transition hover:bg-error/5"
+                          >
+                            {t("annulation.bouton")}
+                          </button>
+                        )}
+                        {insc.resteAPayer > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => ouvrirEncaissement(insc)}
+                            className="rounded-lg bg-accent px-4 py-2 text-sm font-semibold text-white transition hover:bg-accent-hover"
+                          >
+                            {t("dossier.encaisserReste")}
+                          </button>
+                        )}
+                      </div>
+                    )
                   )}
                 </div>
               ))}
             </div>
+          )}
+
+          {inscriptions.some((i) => i.annulee) && (
+            <button
+              type="button"
+              onClick={() => setVoirAnnulees((v) => !v)}
+              className="mt-3 text-xs font-medium text-ink-soft underline hover:text-ink"
+            >
+              {voirAnnulees
+                ? t("annulation.cacher")
+                : t("annulation.voir", { n: inscriptions.filter((i) => i.annulee).length })}
+            </button>
           )}
 
           {role === "admin" && candidat.historique && candidat.historique.length > 0 && (
@@ -568,6 +656,50 @@ export default function DossierCandidatPage() {
             charger();
           }}
         />
+      )}
+      {/* Annuler une facture (administrateur) */}
+      {aAnnuler && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-ink/40 p-4">
+          <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-xl">
+            <h2 className="text-lg font-semibold text-ink">
+              {t("annulation.titre", { numero: aAnnuler.numeroRecu })}
+            </h2>
+            <p className="mt-2 text-sm text-ink-soft">{t("annulation.explication")}</p>
+            <label className="mt-4 flex flex-col gap-1.5 text-sm font-medium text-ink">
+              {t("annulation.raison")}
+              <textarea
+                value={raisonAnnulation}
+                onChange={(e) => setRaisonAnnulation(e.target.value)}
+                rows={3}
+                maxLength={300}
+                autoFocus
+                placeholder={t("annulation.placeholder")}
+                className="rounded-lg border border-ink/15 px-3 py-2 text-base text-ink outline-none focus:border-accent focus:ring-2 focus:ring-accent/20"
+              />
+            </label>
+            {erreurAnnulation && (
+              <p className="mt-3 rounded-lg bg-error/10 px-3 py-2 text-sm text-error">{erreurAnnulation}</p>
+            )}
+            <div className="mt-5 flex gap-3">
+              <button
+                type="button"
+                onClick={() => setAAnnuler(null)}
+                disabled={annulationEnCours}
+                className="h-11 flex-1 rounded-xl border border-ink/15 text-sm font-semibold text-ink hover:bg-paper"
+              >
+                {t("annulation.retour")}
+              </button>
+              <button
+                type="button"
+                onClick={confirmerAnnulation}
+                disabled={annulationEnCours || !raisonAnnulation.trim()}
+                className="h-11 flex-1 rounded-xl bg-error text-sm font-semibold text-white hover:opacity-90 disabled:opacity-60"
+              >
+                {annulationEnCours ? t("annulation.enCours") : t("annulation.confirmer")}
+              </button>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );

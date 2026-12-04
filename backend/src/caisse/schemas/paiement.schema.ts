@@ -13,6 +13,8 @@ export enum TypePaiement {
   INSCRIPTION = 'inscription',
   RESTE = 'reste',
   CORRECTION = 'correction',
+  // Facture annulée : l'argent sort de la caisse de la personne qui l'avait encaissé
+  ANNULATION = 'annulation',
 }
 
 /**

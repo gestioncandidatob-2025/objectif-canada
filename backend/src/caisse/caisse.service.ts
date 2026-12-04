@@ -147,6 +147,60 @@ export class CaisseService {
     });
   }
 
+  /**
+   * Facture annulée : pour chaque personne qui avait encaissé de l'argent sur
+   * cette facture, une ligne négative « annulation » est ajoutée aujourd'hui.
+   * Les anciennes lignes restent (rien n'est effacé) ; la caisse redevient juste.
+   */
+  async annulerPourInscription(params: {
+    centreId: string;
+    inscriptionId: Types.ObjectId | string;
+    numeroRecu?: string;
+    candidatNom?: string;
+  }) {
+    const parPersonne = await this.paiementModel
+      .aggregate<{
+        _id: { id: Types.ObjectId | null; nom: string };
+        especes: number;
+        mobile: number;
+        modePaiement: string;
+      }>([
+        {
+          $match: {
+            centreId: new Types.ObjectId(params.centreId),
+            inscriptionId: new Types.ObjectId(String(params.inscriptionId)),
+          },
+        },
+        {
+          $group: {
+            _id: { id: '$encaisseParId', nom: '$encaisseParNom' },
+            especes: { $sum: '$especes' },
+            mobile: { $sum: '$mobile' },
+            modePaiement: { $last: '$modePaiement' },
+          },
+        },
+      ])
+      .exec();
+
+    for (const ligne of parPersonne) {
+      if (ligne.especes === 0 && ligne.mobile === 0) continue;
+      await this.paiementModel.create({
+        centreId: params.centreId,
+        inscriptionId: params.inscriptionId,
+        numeroRecu: params.numeroRecu,
+        candidatNom: params.candidatNom,
+        type: TypePaiement.ANNULATION,
+        montant: -(ligne.especes + ligne.mobile),
+        especes: -ligne.especes,
+        mobile: -ligne.mobile,
+        modePaiement: ligne.modePaiement,
+        encaisseParId: ligne._id.id ?? undefined,
+        encaisseParNom: ligne._id.nom,
+        date: new Date(),
+      });
+    }
+  }
+
   /** Quand une facture est supprimée, ses paiements sortent aussi de la caisse */
   async supprimerPourInscription(inscriptionId: string, centreId: string) {
     await this.paiementModel.deleteMany({ centreId, inscriptionId }).exec();

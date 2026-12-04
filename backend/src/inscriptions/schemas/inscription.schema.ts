@@ -91,6 +91,25 @@ export class Inscription {
   // le reçu porte la mention « DUPLICATA »
   @Prop({ default: 0 })
   nombreImpressions!: number;
+
+  // Facture annulée par un administrateur (erreur de saisie…). Elle n'est
+  // jamais supprimée : elle reste visible avec la mention « Annulée », son
+  // numéro de reçu reste réservé, et elle ne compte plus dans les totaux.
+  @Prop({ default: false })
+  annulee!: boolean;
+
+  @Prop()
+  annuleeLe?: Date;
+
+  @Prop()
+  annuleeParNom?: string;
+
+  @Prop()
+  raisonAnnulation?: string;
+
+  // Le reste à payer au moment de l'annulation (remis à zéro ensuite)
+  @Prop()
+  resteAvantAnnulation?: number;
 }
 
 export const InscriptionSchema = SchemaFactory.createForClass(Inscription);

@@ -6,6 +6,7 @@ import type { Changement } from './inscriptions.service';
 import { CreateInscriptionDto } from './dto/create-inscription.dto';
 import { UpdateInscriptionDto } from './dto/update-inscription.dto';
 import { AjouterPaiementDto } from './dto/ajouter-paiement.dto';
+import { AnnulerInscriptionDto } from './dto/annuler-inscription.dto';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { RolesGuard } from '../auth/roles.guard';
 import { Roles } from '../auth/roles.decorator';
@@ -156,6 +157,22 @@ export class InscriptionsController {
       centreId,
       req.user.userId,
     );
+  }
+
+  @ApiOperation({
+    summary:
+      "Annuler une facture faite par erreur (administrateur) : elle reste visible avec la mention Annulée, ne compte plus dans les totaux, et l'argent sort de la caisse",
+  })
+  @UseGuards(RolesGuard)
+  @Roles('admin')
+  @Patch(':id/cancel')
+  annuler(
+    @Param('id') id: string,
+    @Body() dto: AnnulerInscriptionDto,
+    @CentreId() centreId: string,
+    @Req() req: any,
+  ) {
+    return this.inscriptionsService.annuler(id, centreId, dto.raison, req.user.userId);
   }
 
   @ApiOperation({
