@@ -42,6 +42,7 @@ export const fr = {
   },
   annulation: {
     bouton: "Annuler la facture",
+    boutonCourt: "Annuler",
     badge: "Annulée",
     titre: "Annuler la facture N° {numero} ?",
     explication:
@@ -878,6 +879,7 @@ export const en: Dictionnaire = {
   },
   annulation: {
     bouton: "Cancel the invoice",
+    boutonCourt: "Cancel",
     badge: "Cancelled",
     titre: "Cancel invoice No. {numero}?",
     explication:
