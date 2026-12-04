@@ -3,6 +3,8 @@ import {
   ConflictException,
   NotFoundException,
   BadRequestException,
+  Logger,
+  OnModuleInit,
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
@@ -17,11 +19,33 @@ function genererCode6Chiffres(): string {
 }
 
 @Injectable()
-export class UsersService {
+export class UsersService implements OnModuleInit {
+  private readonly logger = new Logger(UsersService.name);
+
   constructor(
     @InjectModel(User.name) private userModel: Model<UserDocument>,
     private mailService: MailService,
   ) {}
+
+  /**
+   * Avant, un email était unique sur toute la plateforme (index « email_1 »).
+   * Maintenant, une même personne peut avoir un compte dans plusieurs centres :
+   * l'email est unique seulement à l'intérieur d'un centre. On retire donc
+   * l'ancien index une fois, au démarrage, puis on crée le nouveau.
+   */
+  async onModuleInit() {
+    try {
+      const index = await this.userModel.collection.indexes();
+      const ancien = index.find((i) => i.name === 'email_1' && i.unique);
+      if (ancien) {
+        await this.userModel.collection.dropIndex('email_1');
+        this.logger.log("Ancien index « email unique sur toute la plateforme » retiré");
+      }
+      await this.userModel.createIndexes();
+    } catch (erreur) {
+      this.logger.error(`Index des emails : ${(erreur as Error).message}`);
+    }
+  }
 
   /**
    * Vérifie qu'un mot de passe en clair ne correspond à aucun des mots de passe
@@ -45,19 +69,16 @@ export class UsersService {
 
   /**
    * Crée un utilisateur dans le centre de l'administrateur connecté.
-   * L'email reste unique sur toute la plateforme (un email = un compte = un
-   * centre), d'où la recherche "sansCentre".
+   * L'email est unique dans ce centre ; la même personne peut avoir un autre
+   * compte, avec le même email, dans un autre centre.
    */
   async create(
     createUserDto: CreateUserDto,
     centreId: string,
     options: { sansVerificationEmail?: boolean } = {},
   ) {
-    const existant = await this.userModel
-      .findOne({ email: createUserDto.email })
-      .setOptions({ sansCentre: true });
-    if (existant) {
-      throw new ConflictException('Un utilisateur avec cet email existe déjà');
+    if (await this.existeDansCentre(createUserDto.email, centreId)) {
+      throw new ConflictException('Un utilisateur avec cet email existe déjà dans ce centre');
     }
 
     const motDePasseHache = await bcrypt.hash(createUserDto.motDePasse, 10);
@@ -89,9 +110,23 @@ export class UsersService {
     return this.userModel.findOne({ _id: id, centreId }).select('-motDePasse').exec();
   }
 
-  /** Utilisé à la connexion : on ne connaît pas encore le centre */
-  findByEmail(email: string) {
-    return this.userModel.findOne({ email }).setOptions({ sansCentre: true }).exec();
+  /**
+   * Tous les comptes qui ont cet email, dans tous les centres (utilisé à la
+   * connexion : on ne connaît pas encore le centre).
+   */
+  findAllByEmail(email: string) {
+    return this.userModel
+      .find({ email })
+      .sort({ createdAt: 1 })
+      .setOptions({ sansCentre: true })
+      .exec();
+  }
+
+  /** Vrai si cet email a déjà un compte dans ce centre */
+  async existeDansCentre(email: string, centreId: string, saufUserId?: string) {
+    const filtre: Record<string, unknown> = { email, centreId };
+    if (saufUserId) filtre._id = { $ne: saufUserId };
+    return Boolean(await this.userModel.exists(filtre).exec());
   }
 
   /** Emails de tous les utilisateurs d'un centre (admins + secrétariat) */
@@ -171,54 +206,70 @@ export class UsersService {
     });
   }
 
+  /** Un nouveau code pour chaque compte de cet email qui n'est pas encore vérifié */
   async renvoyerCodeVerification(email: string) {
-    const user = await this.userModel.findOne({ email }).setOptions({ sansCentre: true });
-    if (!user) {
+    const comptes = await this.findAllByEmail(email);
+    if (comptes.length === 0) {
       throw new NotFoundException('Utilisateur introuvable');
     }
-    if (user.emailVerifie) {
+    const aVerifier = comptes.filter((u) => !u.emailVerifie);
+    if (aVerifier.length === 0) {
       throw new BadRequestException('Cet email est déjà vérifié');
     }
-    await this.genererEtEnvoyerCodeVerification(user);
+    for (const user of aVerifier) {
+      await this.genererEtEnvoyerCodeVerification(user);
+    }
     return { message: 'Un nouveau code de vérification a été envoyé' };
   }
 
+  /** Le code reçu vérifie le compte (dans le bon centre) auquel il a été envoyé */
   async verifierEmail(email: string, code: string) {
-    const user = await this.userModel.findOne({ email }).setOptions({ sansCentre: true });
-    if (!user || !user.codeVerificationEmail || !user.codeVerificationExpiration) {
-      throw new BadRequestException('Code de vérification invalide');
+    const comptes = await this.findAllByEmail(email);
+    let codeExpire = false;
+    for (const user of comptes) {
+      if (!user.codeVerificationEmail || !user.codeVerificationExpiration) continue;
+      if (!(await bcrypt.compare(code, user.codeVerificationEmail))) continue;
+      if (user.codeVerificationExpiration < new Date()) {
+        codeExpire = true;
+        continue;
+      }
+      user.emailVerifie = true;
+      user.codeVerificationEmail = undefined;
+      user.codeVerificationExpiration = undefined;
+      await user.save();
+      return { message: 'Email vérifié avec succès' };
     }
-    if (user.codeVerificationExpiration < new Date()) {
+    if (codeExpire) {
       throw new BadRequestException('Ce code a expiré, demande-en un nouveau');
     }
-    const valide = await bcrypt.compare(code, user.codeVerificationEmail);
-    if (!valide) {
-      throw new BadRequestException('Code de vérification invalide');
-    }
-
-    user.emailVerifie = true;
-    user.codeVerificationEmail = undefined;
-    user.codeVerificationExpiration = undefined;
-    await user.save();
-
-    return { message: 'Email vérifié avec succès' };
+    throw new BadRequestException('Code de vérification invalide');
   }
 
   // ---- Réinitialisation de mot de passe ----
 
+  /**
+   * Un seul code, envoyé une fois. Il change le mot de passe de TOUS les
+   * comptes de cet email (une personne qui a plusieurs centres garde ainsi
+   * le même mot de passe partout).
+   */
   async demanderReinitialisationMotDePasse(email: string) {
-    const user = await this.userModel.findOne({ email }).setOptions({ sansCentre: true });
+    const comptes = await this.findAllByEmail(email);
     // On ne révèle jamais si l'email existe ou non (sécurité)
-    if (!user) {
+    if (comptes.length === 0) {
       return {
         message: 'Si cet email existe, un code de réinitialisation a été envoyé',
       };
     }
 
     const code = genererCode6Chiffres();
-    user.codeReinitialisation = await bcrypt.hash(code, 10);
-    user.codeReinitialisationExpiration = new Date(Date.now() + 60 * 60 * 1000); // 1h
-    await user.save();
+    const codeHache = await bcrypt.hash(code, 10);
+    const expiration = new Date(Date.now() + 60 * 60 * 1000); // 1h
+    for (const compte of comptes) {
+      compte.codeReinitialisation = codeHache;
+      compte.codeReinitialisationExpiration = expiration;
+      await compte.save();
+    }
+    const user = comptes[0];
 
     await this.mailService.envoyer({
       to: user.email,
@@ -241,32 +292,42 @@ export class UsersService {
     code: string,
     nouveauMotDePasse: string,
   ) {
-    const user = await this.userModel.findOne({ email }).setOptions({ sansCentre: true });
-    if (!user || !user.codeReinitialisation || !user.codeReinitialisationExpiration) {
-      throw new BadRequestException('Code de réinitialisation invalide');
+    // Les comptes de cet email pour lesquels ce code est valable
+    const concernes: UserDocument[] = [];
+    let codeExpire = false;
+    for (const user of await this.findAllByEmail(email)) {
+      if (!user.codeReinitialisation || !user.codeReinitialisationExpiration) continue;
+      if (!(await bcrypt.compare(code, user.codeReinitialisation))) continue;
+      if (user.codeReinitialisationExpiration < new Date()) {
+        codeExpire = true;
+        continue;
+      }
+      concernes.push(user);
     }
-    if (user.codeReinitialisationExpiration < new Date()) {
-      throw new BadRequestException('Ce code a expiré, refais une demande');
-    }
-    const valide = await bcrypt.compare(code, user.codeReinitialisation);
-    if (!valide) {
+    if (concernes.length === 0) {
+      if (codeExpire) throw new BadRequestException('Ce code a expiré, refais une demande');
       throw new BadRequestException('Code de réinitialisation invalide');
     }
 
-    if (await this.motDePasseDejaUtilise(nouveauMotDePasse, user)) {
-      throw new ConflictException(
-        'Ce mot de passe a déjà été utilisé. Choisis-en un différent.',
-      );
+    for (const user of concernes) {
+      if (await this.motDePasseDejaUtilise(nouveauMotDePasse, user)) {
+        throw new ConflictException(
+          'Ce mot de passe a déjà été utilisé. Choisis-en un différent.',
+        );
+      }
     }
 
-    user.historiqueMotsDePasse = [
-      user.motDePasse,
-      ...(user.historiqueMotsDePasse || []),
-    ].slice(0, this.TAILLE_HISTORIQUE_MOT_DE_PASSE);
-    user.motDePasse = await bcrypt.hash(nouveauMotDePasse, 10);
-    user.codeReinitialisation = undefined;
-    user.codeReinitialisationExpiration = undefined;
-    await user.save();
+    const nouveauHache = await bcrypt.hash(nouveauMotDePasse, 10);
+    for (const user of concernes) {
+      user.historiqueMotsDePasse = [
+        user.motDePasse,
+        ...(user.historiqueMotsDePasse || []),
+      ].slice(0, this.TAILLE_HISTORIQUE_MOT_DE_PASSE);
+      user.motDePasse = nouveauHache;
+      user.codeReinitialisation = undefined;
+      user.codeReinitialisationExpiration = undefined;
+      await user.save();
+    }
 
     return { message: 'Mot de passe réinitialisé avec succès' };
   }

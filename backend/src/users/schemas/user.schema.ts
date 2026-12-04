@@ -14,14 +14,15 @@ export enum Role {
 @Schema({ timestamps: true })
 export class User {
   // Centre de l'utilisateur. Absent uniquement pour le super administrateur.
-  // Un email = un compte = un centre (l'email reste unique sur toute la plateforme).
+  // Un compte = un centre. Une même personne peut avoir un compte dans
+  // plusieurs centres avec le même email (l'email est unique DANS un centre).
   @Prop({ type: MongooseSchema.Types.ObjectId, ref: 'Centre', index: true })
   centreId?: Types.ObjectId;
 
   @Prop({ required: true })
   nom!: string;
 
-  @Prop({ required: true, unique: true })
+  @Prop({ required: true })
   email!: string;
 
   @Prop({ required: true })
@@ -53,6 +54,8 @@ export class User {
 }
 
 export const UserSchema = SchemaFactory.createForClass(User);
+// Un email ne peut exister qu'une fois par centre (et une fois chez les super admins)
+UserSchema.index({ email: 1, centreId: 1 }, { unique: true, name: 'email_centre_unique' });
 UserSchema.plugin(centrePlugin, {
   sansCentreAutorise: (doc) => doc.role === Role.SUPER_ADMIN,
 });

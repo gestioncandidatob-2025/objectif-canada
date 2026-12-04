@@ -6,6 +6,7 @@ import Link from "next/link";
 import ChampMotDePasse from "../components/ChampMotDePasse";
 import BoutonLangue from "../components/BoutonLangue";
 import { useLangue } from "../lib/langue";
+import { enregistrerSession } from "../lib/session";
 import ChampTelephone, { avecIndicatif } from "../components/ChampTelephone";
 import { traduireReponseServeur } from "../lib/api";
 
@@ -68,8 +69,7 @@ export default function InscrireCentrePage() {
       }
 
       // Le centre est créé et la personne est connectée (même réponse que la connexion)
-      localStorage.setItem("token", data.token);
-      localStorage.setItem("user", JSON.stringify(data.user));
+      enregistrerSession(data);
 
       // Pas de vérification d'email pour un centre : il entre directement
       router.push("/bienvenue");
