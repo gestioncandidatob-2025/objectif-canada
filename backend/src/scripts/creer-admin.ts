@@ -59,11 +59,9 @@ async function main() {
   }
 
   const motDePasseHache = await bcrypt.hash(motDePasse, 10);
-  const existant = await User.findOne({ email }).setOptions({ sansCentre: true });
+  // Un email peut avoir un compte dans plusieurs centres : on cherche celui de ce centre
+  const existant = await User.findOne({ email, centreId }).setOptions({ sansCentre: true });
   if (existant) {
-    if (existant.centreId && String(existant.centreId) !== centreId) {
-      throw new Error(`${email} appartient déjà à un autre centre`);
-    }
     existant.motDePasse = motDePasseHache;
     existant.role = Role.ADMIN;
     existant.emailVerifie = true;

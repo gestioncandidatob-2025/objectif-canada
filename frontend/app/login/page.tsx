@@ -6,7 +6,8 @@ import Link from "next/link";
 import ChampMotDePasse from "../components/ChampMotDePasse";
 import BoutonLangue from "../components/BoutonLangue";
 import { useLangue } from "../lib/langue";
-import { lireSessionExpiree } from "../lib/session";
+import { CentreAccessible, enregistrerSession, lireSessionExpiree } from "../lib/session";
+import { roleLisible } from "../components/ChangerDeCentre";
 
 // Icône « maison » de l'Espace de gestion (nom neutre : on ne sait pas
 // encore de quel centre il s'agit avant la connexion)
@@ -36,6 +37,8 @@ export default function LoginPage() {
   const [connexionEnCours, setConnexionEnCours] = useState(false);
   // Arrivé ici parce que la session a expiré : on le dit
   const [sessionExpiree, setSessionExpiree] = useState(false);
+  // Même email dans plusieurs centres : la personne choisit où entrer
+  const [centresAChoisir, setCentresAChoisir] = useState<CentreAccessible[]>([]);
   const router = useRouter();
   const { t } = useLangue();
 
@@ -45,6 +48,11 @@ export default function LoginPage() {
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
+    await seConnecter();
+  }
+
+  /** centreId : le centre choisi quand l'email a un compte dans plusieurs centres */
+  async function seConnecter(centreId?: string) {
     setErreur("");
     setConnexionEnCours(true);
 
@@ -52,18 +60,26 @@ export default function LoginPage() {
       const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/auth/login`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email, motDePasse }),
+        body: JSON.stringify(centreId ? { email, motDePasse, centreId } : { email, motDePasse }),
       });
 
       if (!res.ok) {
         setErreur(t("connexion.erreurIdentifiants"));
+        setCentresAChoisir([]);
         setConnexionEnCours(false);
         return;
       }
 
       const data = await res.json();
-      localStorage.setItem("token", data.token);
-      localStorage.setItem("user", JSON.stringify(data.user));
+
+      // Plusieurs centres avec cet email et ce mot de passe : on demande lequel ouvrir
+      if (data.choixCentre) {
+        setCentresAChoisir(data.centres ?? []);
+        setConnexionEnCours(false);
+        return;
+      }
+
+      enregistrerSession(data);
 
       // Le centre (admin) entre directement.
       // Le secrétariat et le super admin doivent d'abord vérifier leur email.
@@ -129,6 +145,37 @@ export default function LoginPage() {
               </p>
             </div>
 
+            {centresAChoisir.length > 0 ? (
+              <div className="flex flex-col gap-3 rounded-2xl border border-ink/10 bg-white p-5 shadow-sm">
+                <div>
+                  <h2 className="text-lg font-semibold text-ink">{t("centres.titre")}</h2>
+                  <p className="mt-1 text-sm text-ink-soft">{t("centres.texteConnexion")}</p>
+                </div>
+                {erreur && <p className="rounded-lg bg-error/10 px-3 py-2.5 text-sm text-error">{erreur}</p>}
+                {centresAChoisir.map((c) => (
+                  <button
+                    key={c.centreId}
+                    type="button"
+                    onClick={() => seConnecter(c.centreId)}
+                    disabled={connexionEnCours}
+                    className="flex w-full items-center justify-between gap-3 rounded-xl border border-ink/15 px-4 py-3.5 text-left transition hover:border-accent disabled:opacity-60"
+                  >
+                    <span>
+                      <span className="block text-base font-semibold text-ink">{c.nomCentre}</span>
+                      <span className="text-xs text-ink-soft">{roleLisible(c.role, t)}</span>
+                    </span>
+                    <span aria-hidden="true" className="text-accent">→</span>
+                  </button>
+                ))}
+                <button
+                  type="button"
+                  onClick={() => setCentresAChoisir([])}
+                  className="mt-1 text-sm font-medium text-ink-soft hover:text-ink"
+                >
+                  {t("centres.retour")}
+                </button>
+              </div>
+            ) : (
             <form
               onSubmit={handleSubmit}
               className="flex flex-col gap-4 rounded-2xl border border-ink/10 bg-white p-5 shadow-sm lg:border-0 lg:bg-transparent lg:p-0 lg:shadow-none"
@@ -184,6 +231,7 @@ export default function LoginPage() {
                 {connexionEnCours ? t("connexion.connexionEnCours") : t("connexion.seConnecter")}
               </button>
             </form>
+            )}
 
             <p className="text-center text-[15px] text-ink-soft lg:text-left">
               {t("connexion.nouveauCentre")}{" "}

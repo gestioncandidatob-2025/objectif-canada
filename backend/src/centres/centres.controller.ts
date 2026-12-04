@@ -1,6 +1,5 @@
 import {
   Body,
-  ConflictException,
   Controller,
   Delete,
   Get,
@@ -47,11 +46,8 @@ export class CentresController {
   @ApiOperation({ summary: 'Créer un centre et son premier administrateur — super admin' })
   @Post()
   async creer(@Body() dto: CreateCentreDto) {
-    // Vérifier l'email avant de créer le centre, pour ne pas laisser un centre sans admin
-    if (await this.usersService.findByEmail(dto.adminEmail)) {
-      throw new ConflictException('Un utilisateur avec cet email existe déjà');
-    }
-
+    // L'email peut déjà avoir un compte dans un autre centre (même personne,
+    // plusieurs centres) : le nouveau centre est vide, il n'y a rien à vérifier.
     const centre = await this.centresService.creer({
       nom: dto.nom,
       ville: dto.ville,

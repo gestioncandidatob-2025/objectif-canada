@@ -3,7 +3,8 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { jetonExpire, terminerSession, useSurveillanceSession } from "../lib/session";
+import { effacerSession, jetonExpire, terminerSession, useSurveillanceSession } from "../lib/session";
+import ChangerDeCentre from "../components/ChangerDeCentre";
 
 /**
  * Cadre commun de l'espace super admin (équipe HREFF) :
@@ -124,8 +125,7 @@ export default function SuperAdminLayout({ children }: { children: React.ReactNo
   }, [router]);
 
   function deconnexion() {
-    localStorage.removeItem("token");
-    localStorage.removeItem("user");
+    effacerSession();
     router.replace("/login");
   }
 
@@ -180,6 +180,7 @@ export default function SuperAdminLayout({ children }: { children: React.ReactNo
               <p className="text-xs text-white/60">Équipe HREFF</p>
             </div>
           </div>
+          <ChangerDeCentre centreActuel="hreff" sombre className="mb-2" />
           <button
             onClick={deconnexion}
             className="w-full rounded-lg border border-white/20 px-3 py-2 text-sm font-medium text-white/90 transition hover:bg-white/10"
@@ -272,6 +273,7 @@ export default function SuperAdminLayout({ children }: { children: React.ReactNo
               <p className="text-xs text-white/60">Équipe HREFF</p>
             </div>
           </div>
+          <ChangerDeCentre centreActuel="hreff" sombre className="mb-2" />
           <button
             onClick={deconnexion}
             className="w-full rounded-lg border border-white/20 px-3 py-2 text-sm font-medium text-white/90 transition hover:bg-white/10"

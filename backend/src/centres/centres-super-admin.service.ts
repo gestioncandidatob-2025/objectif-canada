@@ -93,8 +93,9 @@ export class CentresSuperAdminService {
         throw new NotFoundException("Ce centre n'a pas d'administrateur");
       }
       if (email !== admin.email) {
-        if (await this.usersService.findByEmail(email)) {
-          throw new ConflictException('Un utilisateur avec cet email existe déjà');
+        // Unique seulement dans ce centre (la même personne peut être dans un autre centre)
+        if (await this.usersService.existeDansCentre(email, id, String(admin._id))) {
+          throw new ConflictException('Un utilisateur avec cet email existe déjà dans ce centre');
         }
         admin.email = email;
         admin.emailVerifie = false;

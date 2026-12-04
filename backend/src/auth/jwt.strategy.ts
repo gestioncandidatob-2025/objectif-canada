@@ -13,12 +13,20 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
     });
   }
 
-  async validate(payload: { sub: string; email: string; role: string; centreId?: string }) {
+  async validate(payload: {
+    sub: string;
+    email: string;
+    role: string;
+    centreId?: string;
+    centres?: string[];
+  }) {
     return {
       userId: payload.sub,
       email: payload.email,
       role: payload.role,
       centreId: payload.centreId,
+      // Centres où la personne peut passer sans retaper son mot de passe
+      centres: payload.centres,
     };
   }
 }
