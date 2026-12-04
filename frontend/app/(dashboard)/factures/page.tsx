@@ -394,21 +394,29 @@ export default function FacturesPage() {
                     {f.montantTotal.toLocaleString(locale)} FCFA
                   </td>
                   <td className="px-4 py-3">
-                    <button
-                      onClick={() => ouvrirFacture(f._id)}
-                      disabled={ouvertureEnCours === f._id}
-                      className="whitespace-nowrap rounded-full border border-seal/30 bg-seal/10 px-4 py-1.5 text-xs font-medium text-seal transition hover:bg-seal/20 disabled:cursor-not-allowed disabled:opacity-60"
-                    >
-                      {ouvertureEnCours === f._id ? t("factures.ouverture") : t("factures.consulter")}
-                    </button>
-                    {estAdmin && !f.annulee && (
+                    {/* Les deux actions sur une seule ligne : Consulter, et une icône discrète pour annuler */}
+                    <div className="flex items-center gap-1.5 whitespace-nowrap">
                       <button
-                        onClick={() => setAAnnuler(f)}
-                        className="ml-2 whitespace-nowrap rounded-full border border-error/30 px-4 py-1.5 text-xs font-medium text-error transition hover:bg-error/5"
+                        onClick={() => ouvrirFacture(f._id)}
+                        disabled={ouvertureEnCours === f._id}
+                        className="whitespace-nowrap rounded-full border border-seal/30 bg-seal/10 px-4 py-1.5 text-xs font-medium text-seal transition hover:bg-seal/20 disabled:cursor-not-allowed disabled:opacity-60"
                       >
-                        {t("annulation.boutonCourt")}
+                        {ouvertureEnCours === f._id ? t("factures.ouverture") : t("factures.consulter")}
                       </button>
-                    )}
+                      {estAdmin && !f.annulee && (
+                        <button
+                          onClick={() => setAAnnuler(f)}
+                          title={t("annulation.bouton")}
+                          aria-label={t("annulation.bouton")}
+                          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-ink-soft transition hover:bg-error/10 hover:text-error"
+                        >
+                          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="h-4 w-4" aria-hidden="true">
+                            <circle cx="12" cy="12" r="9" />
+                            <path d="M5.7 5.7l12.6 12.6" strokeLinecap="round" />
+                          </svg>
+                        </button>
+                      )}
+                    </div>
                   </td>
                 </tr>
               ))}
