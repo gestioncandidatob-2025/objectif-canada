@@ -35,6 +35,8 @@ const MESSAGES_EN: Record<string, string> = {
   "Cette action nécessite d'être rattaché à un centre":
     "This action requires being linked to a centre",
   "Mode de paiement invalide": "Invalid payment method",
+  "La taille du logo doit être un nombre entier": "The logo size must be a whole number",
+  "La taille du logo va de 1 à 5": "The logo size goes from 1 to 5",
   "Ce mode de paiement n'est pas accepté par le centre (voir Paramètres → Paiements)":
     "This payment method is not accepted by the centre (see Settings → Payments)",
 
@@ -42,6 +44,11 @@ const MESSAGES_EN: Record<string, string> = {
   "Utilisateur introuvable": "User not found",
   "Un utilisateur avec cet email existe déjà": "A user with this email already exists",
   "Un compte existe déjà avec cet email": "An account already exists with this email",
+  "Un utilisateur avec cet email existe déjà dans ce centre":
+    "A user with this email already exists in this centre",
+  "Tu n'as pas accès à ce centre": "You do not have access to this centre",
+  "Ce centre est suspendu ou introuvable": "This centre is suspended or not found",
+  "Choisis un centre": "Choose a centre",
   "Rôle invalide": "Invalid role",
   "Le nom est obligatoire": "The name is required",
   "Le prénom est obligatoire": "The first name is required",

@@ -1,7 +1,7 @@
 import { Controller, Post, Body, Get, UseGuards, Req } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation } from '@nestjs/swagger';
 import { AuthService } from './auth.service';
-import { LoginDto } from './dto/login.dto';
+import { LoginDto, SwitchCenterDto } from './dto/login.dto';
 import { VerifyEmailDto } from './dto/verify-email.dto';
 import { ResendVerificationDto } from './dto/resend-verification.dto';
 import { ForgotPasswordDto } from './dto/forgot-password.dto';
@@ -13,10 +13,21 @@ import { JwtAuthGuard } from './jwt-auth.guard';
 export class AuthController {
   constructor(private readonly authService: AuthService) {}
 
-  @ApiOperation({ summary: 'Se connecter avec email et mot de passe, renvoie un jeton JWT' })
+  @ApiOperation({
+    summary:
+      'Se connecter avec email et mot de passe, renvoie un jeton JWT (ou la liste des centres à choisir si le même email a plusieurs comptes)',
+  })
   @Post('login')
   login(@Body() loginDto: LoginDto) {
-    return this.authService.login(loginDto.email, loginDto.motDePasse);
+    return this.authService.login(loginDto.email, loginDto.motDePasse, loginDto.centreId);
+  }
+
+  @ApiOperation({ summary: 'Passer à un autre de ses centres sans retaper le mot de passe' })
+  @ApiBearerAuth()
+  @UseGuards(JwtAuthGuard)
+  @Post('switch-center')
+  switchCenter(@Req() req: any, @Body() dto: SwitchCenterDto) {
+    return this.authService.changerDeCentre(req.user, dto.centreId);
   }
 
   @ApiOperation({

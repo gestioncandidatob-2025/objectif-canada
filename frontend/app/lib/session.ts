@@ -33,6 +33,40 @@ export function jetonExpire(token: string | null): boolean {
 
 let redirectionEnCours = false;
 
+/** Un centre où la personne a un compte (même email dans plusieurs centres) */
+export type CentreAccessible = { centreId: string; nomCentre: string; role: string };
+
+/**
+ * Garde la session après une connexion (ou un changement de centre) :
+ * jeton, utilisateur, et la liste de ses centres s'il en a plusieurs.
+ */
+export function enregistrerSession(data: { token: string; user: unknown; centres?: CentreAccessible[] }) {
+  localStorage.setItem("token", data.token);
+  localStorage.setItem("user", JSON.stringify(data.user));
+  if (data.centres && data.centres.length > 1) {
+    localStorage.setItem("centres", JSON.stringify(data.centres));
+  } else {
+    localStorage.removeItem("centres");
+  }
+}
+
+/** Les centres de la personne connectée (vide si elle n'en a qu'un) */
+export function lireCentresAccessibles(): CentreAccessible[] {
+  try {
+    const liste = JSON.parse(localStorage.getItem("centres") ?? "[]");
+    return Array.isArray(liste) ? liste : [];
+  } catch {
+    return [];
+  }
+}
+
+/** Oublie la session (déconnexion) */
+export function effacerSession() {
+  localStorage.removeItem("token");
+  localStorage.removeItem("user");
+  localStorage.removeItem("centres");
+}
+
 /**
  * Termine la session : on oublie le jeton et on va sur la page de connexion.
  * "expiree" affiche un petit message sur la page de connexion.
@@ -40,8 +74,7 @@ let redirectionEnCours = false;
 export function terminerSession(raison?: "expiree") {
   if (typeof window === "undefined" || redirectionEnCours) return;
   redirectionEnCours = true;
-  localStorage.removeItem("token");
-  localStorage.removeItem("user");
+  effacerSession();
   if (raison === "expiree") {
     try {
       sessionStorage.setItem(CLE_SESSION_EXPIREE, "1");

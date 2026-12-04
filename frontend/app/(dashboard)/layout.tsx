@@ -12,7 +12,8 @@ import BarreRecherche from "../components/BarreRecherche";
 import AssistantFlottant from "../components/AssistantFlottant";
 import BandeauAbonnement, { FacturationBloquee } from "../components/BandeauAbonnement";
 import { useEtatAbonnement } from "../lib/abonnement";
-import { jetonExpire, terminerSession, useSurveillanceSession } from "../lib/session";
+import { effacerSession, jetonExpire, terminerSession, useSurveillanceSession } from "../lib/session";
+import ChangerDeCentre from "../components/ChangerDeCentre";
 
 type User = {
   nom: string;
@@ -208,8 +209,7 @@ export default function DashboardLayout({
   }, [pathname]);
 
   function handleLogout() {
-    localStorage.removeItem("token");
-    localStorage.removeItem("user");
+    effacerSession();
     router.push("/login");
   }
 
@@ -271,6 +271,7 @@ export default function DashboardLayout({
   );
 
   const blocUtilisateur = (
+    <div className="flex flex-col gap-2">
     <div className="flex items-center gap-3">
       <div className="min-w-0 flex-1">
         <p className="truncate text-sm font-semibold text-ink">{user.nom}</p>
@@ -286,6 +287,9 @@ export default function DashboardLayout({
       >
         <Icone nom="sortir" />
       </button>
+    </div>
+    {/* Seulement pour une personne qui a un compte dans plusieurs centres */}
+    <ChangerDeCentre centreActuel={String(user.centreId ?? "")} />
     </div>
   );
 

@@ -40,11 +40,9 @@ async function main() {
   const User = mongoose.model('User', UserSchema);
 
   const motDePasseHache = await bcrypt.hash(motDePasse, 10);
-  const existant = await User.findOne({ email }).setOptions({ sansCentre: true });
+  // Le compte super admin de cet email (il peut aussi avoir des comptes dans des centres)
+  const existant = await User.findOne({ email, role: Role.SUPER_ADMIN }).setOptions({ sansCentre: true });
   if (existant) {
-    if (existant.role !== Role.SUPER_ADMIN) {
-      throw new Error(`${email} est déjà un compte de centre : utilise un autre email`);
-    }
     existant.motDePasse = motDePasseHache;
     await existant.save();
     console.log(`[${config.APP_ENV}/${dbName}] Super admin mis à jour : ${email}`);

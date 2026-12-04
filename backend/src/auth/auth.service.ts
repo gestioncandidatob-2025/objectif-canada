@@ -1,11 +1,16 @@
-import { ConflictException, Injectable, UnauthorizedException } from '@nestjs/common';
+import { ForbiddenException, Injectable, UnauthorizedException } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import * as bcrypt from 'bcrypt';
 import { UsersService } from '../users/users.service';
 import { CentresService } from '../centres/centres.service';
 import { StatutCentre } from '../centres/schemas/centre.schema';
-import { Role } from '../users/schemas/user.schema';
+import { Role, UserDocument } from '../users/schemas/user.schema';
 import { RegisterCenterDto } from './dto/register-center.dto';
+
+/** Clé du compte super admin dans la liste des centres */
+export const CLE_SUPER_ADMIN = 'hreff';
+
+type AccesCentre = { cle: string; user: UserDocument; nomCentre: string | undefined };
 
 @Injectable()
 export class AuthService {
@@ -15,40 +20,99 @@ export class AuthService {
     private centresService: CentresService,
   ) {}
 
-  async login(email: string, motDePasse: string) {
-    // 1. Chercher l'utilisateur par email
-    const user = await this.usersService.findByEmail(email);
-    if (!user) {
+  /**
+   * Connexion. Une même personne peut avoir un compte dans plusieurs centres
+   * avec le même email :
+   * - un seul compte correspond au mot de passe → connexion directe ;
+   * - plusieurs → on renvoie la liste des centres (choixCentre), et la
+   *   personne se reconnecte en précisant le centre choisi (centreId).
+   * Le super admin apparaît dans la liste sous la clé "hreff".
+   */
+  async login(email: string, motDePasse: string, centreChoisi?: string) {
+    // 1. Les comptes de cet email dont le mot de passe correspond
+    const valides: UserDocument[] = [];
+    for (const compte of await this.usersService.findAllByEmail(email)) {
+      if (await bcrypt.compare(motDePasse, compte.motDePasse)) valides.push(compte);
+    }
+    if (valides.length === 0) {
       throw new UnauthorizedException('Email ou mot de passe incorrect');
     }
 
-    // 2. Comparer le mot de passe fourni avec le hash stocké
-    const motDePasseValide = await bcrypt.compare(motDePasse, user.motDePasse);
-    if (!motDePasseValide) {
-      throw new UnauthorizedException('Email ou mot de passe incorrect');
+    // 2. On écarte les centres suspendus
+    const acces = await this.accesActifs(valides);
+    if (acces.length === 0) {
+      throw new UnauthorizedException('Ce centre est suspendu. Contacte HREFF pour le réactiver.');
     }
 
-    // 3. Un centre suspendu ne peut plus se connecter (le super admin, lui,
-    //    n'appartient à aucun centre)
-    let nomCentre: string | undefined;
-    if (user.centreId) {
-      const centre = await this.centresService.trouverParId(String(user.centreId));
-      if (centre.statut === StatutCentre.SUSPENDU) {
-        throw new UnauthorizedException(
-          'Ce centre est suspendu. Contacte HREFF pour le réactiver.',
-        );
+    // 3. Quel compte ouvrir ?
+    let choisi: AccesCentre | undefined;
+    if (centreChoisi) {
+      choisi = acces.find((a) => a.cle === centreChoisi);
+      if (!choisi) throw new UnauthorizedException("Tu n'as pas accès à ce centre");
+    } else if (acces.length === 1) {
+      choisi = acces[0];
+    } else {
+      return { choixCentre: true, centres: acces.map((a) => this.resumeAcces(a)) };
+    }
+
+    return this.ouvrirSession(choisi, acces);
+  }
+
+  /**
+   * Passer à un autre de ses centres sans retaper le mot de passe. Seuls les
+   * centres dont le compte a le même mot de passe (vérifié à la connexion,
+   * et gardé dans le jeton) sont autorisés.
+   */
+  async changerDeCentre(utilisateur: { email: string; centres?: string[] }, centreChoisi: string) {
+    if (!utilisateur.centres?.includes(centreChoisi)) {
+      throw new ForbiddenException("Tu n'as pas accès à ce centre");
+    }
+    const comptes = (await this.usersService.findAllByEmail(utilisateur.email)).filter((c) =>
+      utilisateur.centres!.includes(this.cleDuCompte(c)),
+    );
+    const acces = await this.accesActifs(comptes);
+    const choisi = acces.find((a) => a.cle === centreChoisi);
+    if (!choisi) {
+      throw new ForbiddenException('Ce centre est suspendu ou introuvable');
+    }
+    return this.ouvrirSession(choisi, acces);
+  }
+
+  /** "hreff" pour le super admin, sinon l'identifiant du centre */
+  private cleDuCompte(compte: UserDocument) {
+    return compte.centreId ? String(compte.centreId) : CLE_SUPER_ADMIN;
+  }
+
+  private async accesActifs(comptes: UserDocument[]): Promise<AccesCentre[]> {
+    const acces: AccesCentre[] = [];
+    for (const compte of comptes) {
+      if (!compte.centreId) {
+        acces.push({ cle: CLE_SUPER_ADMIN, user: compte, nomCentre: undefined });
+        continue;
       }
-      nomCentre = centre.nom;
+      const centre = await this.centresService.trouverParId(String(compte.centreId)).catch(() => null);
+      if (!centre || centre.statut === StatutCentre.SUSPENDU) continue;
+      acces.push({ cle: String(compte.centreId), user: compte, nomCentre: centre.nom });
     }
+    return acces;
+  }
 
-    // 4. Générer le jeton JWT
+  private resumeAcces(a: AccesCentre) {
+    return { centreId: a.cle, nomCentre: a.nomCentre ?? 'Espace HREFF', role: a.user.role };
+  }
+
+  /** Jeton JWT et informations renvoyées au navigateur */
+  private async ouvrirSession(choisi: AccesCentre, acces: AccesCentre[]) {
+    const user = choisi.user;
     // Le centre est inscrit dans le jeton : toutes les requêtes suivantes
     // seront limitées à ce centre (absent pour le super administrateur).
+    // "centres" : les autres centres où la personne peut passer sans mot de passe.
     const payload = {
       sub: user._id,
       email: user.email,
       role: user.role,
       centreId: user.centreId ? String(user.centreId) : undefined,
+      centres: acces.length > 1 ? acces.map((a) => a.cle) : undefined,
     };
     const token = await this.jwtService.signAsync(payload);
 
@@ -60,30 +124,28 @@ export class AuthService {
         email: user.email,
         role: user.role,
         centreId: user.centreId,
-        nomCentre,
+        nomCentre: choisi.nomCentre,
         emailVerifie: user.emailVerifie,
       },
+      // Liste des centres de la personne (seulement si elle en a plusieurs)
+      centres: acces.length > 1 ? acces.map((a) => this.resumeAcces(a)) : [],
     };
   }
 
   /**
    * Inscription publique d'un centre : crée le centre et son premier
    * administrateur (sans vérification d'email), puis connecte directement
-   * la personne (même réponse que /auth/login).
+   * la personne (même réponse que /auth/login). L'email peut déjà avoir un
+   * compte dans un autre centre (même personne, plusieurs centres).
    */
   async inscrireCentre(dto: RegisterCenterDto) {
-    // 1. L'email ne doit appartenir à aucun compte, dans aucun centre
-    if (await this.usersService.findByEmail(dto.email)) {
-      throw new ConflictException('Un compte existe déjà avec cet email');
-    }
-
-    // 2. Créer le centre (refusé si le nom existe déjà)
+    // 1. Créer le centre (refusé si le nom existe déjà)
     const centre = await this.centresService.creer({
       nom: dto.nomCentre,
       telephone: dto.telephone,
     });
 
-    // 3. Créer l'administrateur du centre. Son email est considéré comme
+    // 2. Créer l'administrateur du centre. Son email est considéré comme
     //    vérifié : aucun code n'est envoyé. Si ça échoue, on supprime le centre
     //    pour ne pas laisser un centre sans personne pour s'y connecter.
     try {
@@ -97,8 +159,8 @@ export class AuthService {
       throw erreur;
     }
 
-    // 4. Connecter directement la personne
-    return this.login(dto.email, dto.motDePasse);
+    // 3. Connecter directement la personne sur ce nouveau centre
+    return this.login(dto.email, dto.motDePasse, String(centre._id));
   }
 
   verifierEmail(email: string, code: string) {
