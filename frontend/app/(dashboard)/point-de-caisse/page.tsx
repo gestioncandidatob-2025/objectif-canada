@@ -33,7 +33,7 @@ type LignePaiement = {
   date: string;
   numeroRecu?: string;
   candidatNom?: string;
-  type: "inscription" | "reste" | "correction";
+  type: "inscription" | "reste" | "correction" | "annulation";
   modePaiement?: string;
   especes: number;
   mobile: number;
@@ -146,6 +146,7 @@ export default function PointDeCaissePage() {
   function libelleType(type: LignePaiement["type"]) {
     if (type === "inscription") return t("caisse.typeInscription");
     if (type === "reste") return t("caisse.typeReste");
+    if (type === "annulation") return t("caisse.typeAnnulation");
     return t("caisse.typeCorrection");
   }
 

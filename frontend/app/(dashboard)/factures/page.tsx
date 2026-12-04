@@ -20,6 +20,8 @@ type Facture = {
   montantTotal: number;
   modePaiement?: string;
   resteAPayer?: number;
+  // Facture annulée par un administrateur (elle reste visible)
+  annulee?: boolean;
 };
 
 // Libellés des modes de paiement (clés de traduction)
@@ -83,7 +85,7 @@ export default function FacturesPage() {
   const [recherche, setRecherche] = useState("");
   const [filtreService, setFiltreService] = useState("");
   const [filtreMode, setFiltreMode] = useState("");
-  const [filtrePaiement, setFiltrePaiement] = useState<"" | "solde" | "reste">("");
+  const [filtrePaiement, setFiltrePaiement] = useState<"" | "solde" | "reste" | "annulees">("");
   const [filtreDebut, setFiltreDebut] = useState("");
   const [filtreFin, setFiltreFin] = useState("");
 
@@ -104,8 +106,10 @@ export default function FacturesPage() {
     }
     if (filtreService && f.service !== filtreService) return false;
     if (filtreMode && f.modePaiement !== filtreMode) return false;
-    if (filtrePaiement === "solde" && (f.resteAPayer ?? 0) > 0) return false;
-    if (filtrePaiement === "reste" && (f.resteAPayer ?? 0) <= 0) return false;
+    if (filtrePaiement === "solde" && (f.annulee || (f.resteAPayer ?? 0) > 0)) return false;
+    if (filtrePaiement === "reste" && (f.annulee || (f.resteAPayer ?? 0) <= 0)) return false;
+    // Les factures annulées sont cachées, sauf avec le filtre « Annulées »
+    if (filtrePaiement === "annulees" ? !f.annulee : f.annulee) return false;
     const jour = jourLocal(f.dateInscription);
     if (filtreDebut && jour < filtreDebut) return false;
     if (filtreFin && jour > filtreFin) return false;
@@ -127,7 +131,8 @@ export default function FacturesPage() {
     15,
     [recherche, filtreService, filtreMode, filtrePaiement, filtreDebut, filtreFin].join("|"),
   );
-  const totalFiltre = facturesFiltrees.reduce((somme, f) => somme + (f.montantTotal ?? 0), 0);
+  // Les factures annulées ne comptent pas dans le total
+  const totalFiltre = facturesFiltrees.reduce((somme, f) => somme + (f.annulee ? 0 : (f.montantTotal ?? 0)), 0);
 
   // Export Excel (administrateur seulement) : par défaut, le mois en cours
   const [estAdmin, setEstAdmin] = useState(false);
@@ -307,12 +312,13 @@ export default function FacturesPage() {
             </select>
             <select
               value={filtrePaiement}
-              onChange={(e) => setFiltrePaiement(e.target.value as "" | "solde" | "reste")}
+              onChange={(e) => setFiltrePaiement(e.target.value as "" | "solde" | "reste" | "annulees")}
               className={champFiltre}
             >
               <option value="">{t("factures.tousPaiements")}</option>
               <option value="solde">{t("factures.soldees")}</option>
               <option value="reste">{t("factures.avecReste")}</option>
+              <option value="annulees">{t("factures.annulees")}</option>
             </select>
             <label className="flex items-center gap-2 text-sm text-ink-soft">
               <span className="shrink-0">{t("factures.du")}</span>
@@ -362,6 +368,11 @@ export default function FacturesPage() {
                 <tr key={f._id} className="border-b border-ink/5">
                   <td className="whitespace-nowrap px-4 py-3 font-medium text-ink">
                     {f.numeroRecu}
+                    {f.annulee && (
+                      <span className="ml-2 rounded-full bg-error/10 px-2 py-0.5 text-xs font-semibold text-error">
+                        {t("annulation.badge")}
+                      </span>
+                    )}
                   </td>
                   <td className="whitespace-nowrap px-4 py-3">
                     {new Date(f.dateInscription).toLocaleDateString(locale)}
