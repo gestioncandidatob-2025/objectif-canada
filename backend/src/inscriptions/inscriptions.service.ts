@@ -454,6 +454,7 @@ export class InscriptionsService {
       filtre.resteAPayer = { $gt: 0 };
     } else if (filtres.paiement === 'solde') {
       filtre.resteAPayer = 0;
+      filtre.annulee = { $ne: true };
     }
 
     if (filtres.nom) {
@@ -490,6 +491,9 @@ export class InscriptionsService {
     const inscription = await this.inscriptionModel.findOne({ _id: id, centreId });
     if (!inscription) {
       throw new NotFoundException('Inscription introuvable');
+    }
+    if (inscription.annulee) {
+      throw new BadRequestException('Cette facture est annulée : elle ne peut plus être modifiée');
     }
 
     // La secrétaire ne touche jamais à l'argent : le serveur refuse, même si
@@ -717,6 +721,9 @@ export class InscriptionsService {
     if (!inscription) {
       throw new NotFoundException('Inscription introuvable');
     }
+    if (inscription.annulee) {
+      throw new BadRequestException('Cette facture est annulée : on ne peut plus y encaisser');
+    }
     if (montant <= 0) {
       throw new BadRequestException('Le montant du paiement doit être positif');
     }
@@ -744,6 +751,52 @@ export class InscriptionsService {
       modePaiement,
       utilisateurId,
       nomParDefaut: inscription.facturePar,
+    });
+
+    return inscription;
+  }
+
+  /**
+   * Annuler une facture faite par erreur (administrateur seulement).
+   * Rien n'est supprimé : la facture garde son numéro et ses montants, avec la
+   * mention « Annulée », la raison, la date et le nom de l'administrateur.
+   * - elle ne compte plus dans le tableau de bord ;
+   * - son reste à payer est remis à zéro (plus de dette ni de relance) ;
+   * - l'argent encaissé sort de la caisse de qui l'avait encaissé (lignes
+   *   « annulation » datées d'aujourd'hui) ;
+   * - on ne peut plus la modifier ni y encaisser.
+   */
+  async annuler(id: string, centreId: string, raison: string, adminId?: string) {
+    const raisonPropre = (raison ?? '').trim();
+    if (!raisonPropre) {
+      throw new BadRequestException("Indique la raison de l'annulation");
+    }
+    const inscription = await this.inscriptionModel.findOne({ _id: id, centreId });
+    if (!inscription) {
+      throw new NotFoundException('Inscription introuvable');
+    }
+    if (inscription.annulee) {
+      throw new BadRequestException('Cette facture est déjà annulée');
+    }
+
+    const admin = adminId
+      ? await this.usersService.findOne(adminId, centreId)
+      : null;
+    const candidat = await this.candidatModel.findOne({ _id: inscription.candidatId, centreId });
+
+    inscription.annulee = true;
+    inscription.annuleeLe = new Date();
+    inscription.annuleeParNom = admin?.nom ?? 'Administrateur';
+    inscription.raisonAnnulation = raisonPropre;
+    inscription.resteAvantAnnulation = inscription.resteAPayer;
+    inscription.resteAPayer = 0;
+    await inscription.save();
+
+    await this.caisseService.annulerPourInscription({
+      centreId,
+      inscriptionId: inscription._id,
+      numeroRecu: inscription.numeroRecu,
+      candidatNom: candidat ? `${candidat.nom} ${candidat.prenom}` : undefined,
     });
 
     return inscription;
@@ -929,6 +982,7 @@ export class InscriptionsService {
       { titre: 'Dont Mobile Money (FCFA)', largeur: 22, type: 'montant' },
       { titre: 'Facturé par', largeur: 18, type: 'texte' },
       { titre: 'Référence', largeur: 18, type: 'texte' },
+      { titre: 'Statut', largeur: 30, type: 'texte' },
     ];
 
     const lignes: LigneExcel[] = [];
@@ -961,8 +1015,11 @@ export class InscriptionsService {
           part.mobile,
           insc.facturePar,
           insc.reference ?? '',
+          insc.annulee ? `ANNULÉE — ${insc.raisonAnnulation ?? ''}` : '',
         ],
       });
+      // Une facture annulée reste dans la liste, mais ne compte pas dans les totaux
+      if (insc.annulee) continue;
       totaux.montantTotal += insc.montantTotal;
       totaux.remise += insc.remise ?? 0;
       totaux.montantPaye += insc.montantPaye;
@@ -976,7 +1033,7 @@ export class InscriptionsService {
     lignes.push({
       gras: true,
       cellules: [
-        `TOTAL (${inscriptions.length} facture(s))`,
+        `TOTAL (${inscriptions.filter((i) => !i.annulee).length} facture(s))`,
         '', '', '', '', '', '', '',
         totaux.montantTotal,
         totaux.remise,

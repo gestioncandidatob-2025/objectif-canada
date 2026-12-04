@@ -36,6 +36,8 @@ export class StatsService {
   private async agregerDepuis(centreId: string, dateDebut: Date) {
     const inscriptions = await this.inscriptionModel.find({
       centreId,
+      // Les factures annulées ne comptent plus
+      annulee: { $ne: true },
       dateInscription: { $gte: dateDebut },
     });
     const nombreInscriptions = inscriptions.length;
@@ -82,6 +84,8 @@ export class StatsService {
     const debut = this.debutMois();
     const inscriptions = await this.inscriptionModel.find({
       centreId,
+      // Les factures annulées ne comptent plus
+      annulee: { $ne: true },
       dateInscription: { $gte: debut },
     });
 
@@ -110,6 +114,8 @@ export class StatsService {
 
     const inscriptions = await this.inscriptionModel.find({
       centreId,
+      // Les factures annulées ne comptent plus
+      annulee: { $ne: true },
       dateInscription: { $gte: debut, $lte: fin },
     });
 

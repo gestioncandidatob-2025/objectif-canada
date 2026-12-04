@@ -37,6 +37,8 @@ type Inscription = {
   facturePar: string;
   reference?: string;
   numeroRecu: string;
+  // Facture annulée par un administrateur (elle reste visible)
+  annulee?: boolean;
 };
 
 const LABEL_SERVICE: Record<string, string> = {
@@ -198,7 +200,10 @@ export default function ListeCandidats({
 
     const res = await apiFetch(`/registrations${query}`);
     if (res.ok) {
-      setInscriptions(await res.json());
+      // Les factures annulées n'apparaissent pas dans la liste (elles restent
+      // sur la fiche du candidat et dans Factures → filtre « Annulées »)
+      const liste: Inscription[] = await res.json();
+      setInscriptions(liste.filter((insc) => !insc.annulee));
     } else {
       setErreur(t("candidats.erreurChargement"));
     }
@@ -511,6 +516,11 @@ export default function ListeCandidats({
                       >
                         {t("candidats.numero")} {insc.numeroRecu}
                       </a>
+                      {insc.annulee && (
+                          <span className="ml-2 rounded-full bg-error/10 px-2 py-0.5 text-xs font-semibold text-error">
+                            {t("annulation.badge")}
+                          </span>
+                        )}
                     </td>
                     <td className="sticky right-0 z-10 whitespace-nowrap bg-white px-4 py-3 shadow-[-4px_0_6px_-4px_rgba(0,0,0,0.15)]">
                       <div className="flex items-center gap-3">

@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { apiFetch } from "../../lib/api";
 import { useLangue } from "../../lib/langue";
 import Pagination, { usePagination } from "../../components/Pagination";
+import DialogueAnnulation from "../../components/DialogueAnnulation";
 
 type Candidat = {
   nom: string;
@@ -20,6 +21,8 @@ type Facture = {
   montantTotal: number;
   modePaiement?: string;
   resteAPayer?: number;
+  // Facture annulée par un administrateur (elle reste visible)
+  annulee?: boolean;
 };
 
 // Libellés des modes de paiement (clés de traduction)
@@ -83,7 +86,7 @@ export default function FacturesPage() {
   const [recherche, setRecherche] = useState("");
   const [filtreService, setFiltreService] = useState("");
   const [filtreMode, setFiltreMode] = useState("");
-  const [filtrePaiement, setFiltrePaiement] = useState<"" | "solde" | "reste">("");
+  const [filtrePaiement, setFiltrePaiement] = useState<"" | "solde" | "reste" | "annulees">("");
   const [filtreDebut, setFiltreDebut] = useState("");
   const [filtreFin, setFiltreFin] = useState("");
 
@@ -104,8 +107,10 @@ export default function FacturesPage() {
     }
     if (filtreService && f.service !== filtreService) return false;
     if (filtreMode && f.modePaiement !== filtreMode) return false;
-    if (filtrePaiement === "solde" && (f.resteAPayer ?? 0) > 0) return false;
-    if (filtrePaiement === "reste" && (f.resteAPayer ?? 0) <= 0) return false;
+    if (filtrePaiement === "solde" && (f.annulee || (f.resteAPayer ?? 0) > 0)) return false;
+    if (filtrePaiement === "reste" && (f.annulee || (f.resteAPayer ?? 0) <= 0)) return false;
+    // Les factures annulées sont cachées, sauf avec le filtre « Annulées »
+    if (filtrePaiement === "annulees" ? !f.annulee : f.annulee) return false;
     const jour = jourLocal(f.dateInscription);
     if (filtreDebut && jour < filtreDebut) return false;
     if (filtreFin && jour > filtreFin) return false;
@@ -127,10 +132,14 @@ export default function FacturesPage() {
     15,
     [recherche, filtreService, filtreMode, filtrePaiement, filtreDebut, filtreFin].join("|"),
   );
-  const totalFiltre = facturesFiltrees.reduce((somme, f) => somme + (f.montantTotal ?? 0), 0);
+  // Les factures annulées ne comptent pas dans le total
+  const totalFiltre = facturesFiltrees.reduce((somme, f) => somme + (f.annulee ? 0 : (f.montantTotal ?? 0)), 0);
 
   // Export Excel (administrateur seulement) : par défaut, le mois en cours
   const [estAdmin, setEstAdmin] = useState(false);
+  // Facture que l'administrateur est en train d'annuler
+  const [aAnnuler, setAAnnuler] = useState<Facture | null>(null);
+  const [messageAnnulation, setMessageAnnulation] = useState("");
   const [exportDebut, setExportDebut] = useState(dateDuJour(1));
   const [exportFin, setExportFin] = useState(dateDuJour());
   const [exportEnCours, setExportEnCours] = useState(false);
@@ -278,6 +287,9 @@ export default function FacturesPage() {
           </p>
         )}
         {chargement && <p className="mb-4 text-sm text-ink-soft">{t("commun.chargement")}</p>}
+        {messageAnnulation && (
+          <p className="mb-4 rounded-lg bg-accent/10 px-3 py-2.5 text-sm text-accent">{messageAnnulation}</p>
+        )}
 
         {/* Filtres */}
         <div className="mb-4 rounded-2xl border border-ink/10 bg-white p-4 shadow-sm">
@@ -307,12 +319,13 @@ export default function FacturesPage() {
             </select>
             <select
               value={filtrePaiement}
-              onChange={(e) => setFiltrePaiement(e.target.value as "" | "solde" | "reste")}
+              onChange={(e) => setFiltrePaiement(e.target.value as "" | "solde" | "reste" | "annulees")}
               className={champFiltre}
             >
               <option value="">{t("factures.tousPaiements")}</option>
               <option value="solde">{t("factures.soldees")}</option>
               <option value="reste">{t("factures.avecReste")}</option>
+              <option value="annulees">{t("factures.annulees")}</option>
             </select>
             <label className="flex items-center gap-2 text-sm text-ink-soft">
               <span className="shrink-0">{t("factures.du")}</span>
@@ -362,6 +375,11 @@ export default function FacturesPage() {
                 <tr key={f._id} className="border-b border-ink/5">
                   <td className="whitespace-nowrap px-4 py-3 font-medium text-ink">
                     {f.numeroRecu}
+                    {f.annulee && (
+                      <span className="ml-2 rounded-full bg-error/10 px-2 py-0.5 text-xs font-semibold text-error">
+                        {t("annulation.badge")}
+                      </span>
+                    )}
                   </td>
                   <td className="whitespace-nowrap px-4 py-3">
                     {new Date(f.dateInscription).toLocaleDateString(locale)}
@@ -376,13 +394,29 @@ export default function FacturesPage() {
                     {f.montantTotal.toLocaleString(locale)} FCFA
                   </td>
                   <td className="px-4 py-3">
-                    <button
-                      onClick={() => ouvrirFacture(f._id)}
-                      disabled={ouvertureEnCours === f._id}
-                      className="whitespace-nowrap rounded-full border border-seal/30 bg-seal/10 px-4 py-1.5 text-xs font-medium text-seal transition hover:bg-seal/20 disabled:cursor-not-allowed disabled:opacity-60"
-                    >
-                      {ouvertureEnCours === f._id ? t("factures.ouverture") : t("factures.consulter")}
-                    </button>
+                    {/* Les deux actions sur une seule ligne : Consulter, et une icône discrète pour annuler */}
+                    <div className="flex items-center gap-1.5 whitespace-nowrap">
+                      <button
+                        onClick={() => ouvrirFacture(f._id)}
+                        disabled={ouvertureEnCours === f._id}
+                        className="whitespace-nowrap rounded-full border border-seal/30 bg-seal/10 px-4 py-1.5 text-xs font-medium text-seal transition hover:bg-seal/20 disabled:cursor-not-allowed disabled:opacity-60"
+                      >
+                        {ouvertureEnCours === f._id ? t("factures.ouverture") : t("factures.consulter")}
+                      </button>
+                      {estAdmin && !f.annulee && (
+                        <button
+                          onClick={() => setAAnnuler(f)}
+                          title={t("annulation.bouton")}
+                          aria-label={t("annulation.bouton")}
+                          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-ink-soft transition hover:bg-error/10 hover:text-error"
+                        >
+                          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="h-4 w-4" aria-hidden="true">
+                            <circle cx="12" cy="12" r="9" />
+                            <path d="M5.7 5.7l12.6 12.6" strokeLinecap="round" />
+                          </svg>
+                        </button>
+                      )}
+                    </div>
                   </td>
                 </tr>
               ))}
@@ -408,6 +442,19 @@ export default function FacturesPage() {
           suivant={t("candidats.suivant")}
         />
       </div>
+
+      {aAnnuler && (
+        <DialogueAnnulation
+          factureId={aAnnuler._id}
+          numeroRecu={aAnnuler.numeroRecu}
+          onFermer={() => setAAnnuler(null)}
+          onAnnulee={() => {
+            setMessageAnnulation(t("annulation.succes", { numero: aAnnuler.numeroRecu }));
+            setAAnnuler(null);
+            chargerFactures();
+          }}
+        />
+      )}
     </div>
   );
 }

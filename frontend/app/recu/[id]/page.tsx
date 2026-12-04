@@ -27,6 +27,8 @@ type Inscription = {
   numeroRecu: string;
   dateInscription: string;
   nombreImpressions?: number;
+  annulee?: boolean;
+  raisonAnnulation?: string;
 };
 
 // En-tête et bas du reçu : viennent des Paramètres du centre
@@ -190,6 +192,10 @@ export default function RecuPage() {
             ------------------------------------
           </p>
           <p className="font-bold">REÇU DE PAIEMENT</p>
+          {/* Facture annulée par un administrateur : on le voit sur le reçu */}
+          {inscription.annulee && (
+            <p className="my-1 text-lg font-bold tracking-[0.3em]">*** ANNULÉE ***</p>
+          )}
           <p className="tracking-widest">
             ------------------------------------
           </p>

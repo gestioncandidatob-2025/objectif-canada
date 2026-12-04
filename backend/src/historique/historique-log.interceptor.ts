@@ -143,9 +143,12 @@ export class HistoriqueLogInterceptor implements NestInterceptor {
     const module = LIBELLES_MODULE[segment] || segment;
     const chemin = String(req.url || '').split('?')[0];
     // Une impression de reçu n'est pas une création : on l'appelle par son nom
+    // Pareil pour l'annulation d'une facture (sa raison va dans le motif)
     const action = chemin.endsWith('/print')
       ? 'Impression'
-      : LIBELLES_ACTION[methode] || methode;
+      : chemin.endsWith('/cancel')
+        ? 'Annulation'
+        : LIBELLES_ACTION[methode] || methode;
     const route = `${methode} ${req.originalUrl || req.url}`;
 
     return next.handle().pipe(
